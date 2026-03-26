@@ -1,0 +1,63 @@
+// ─── LLM Provider Interface ──────────────────────────────────────
+// Adapter pattern matching the transcription + storage providers.
+
+/** A single planned scene from the LLM */
+export interface PlannedScene {
+  index: number;
+  title: string;
+  narration: string; // the narration text for this scene
+  summary: string; // brief description of scene content
+  visualBrief: string; // visual description for image generation context
+  startMs: number;
+  endMs: number;
+}
+
+/** Input for scene planning */
+export interface ScenePlanInput {
+  transcript: string;
+  
+  tone: string;
+  themePreset: string;
+  stylePreset: string;
+  /** Word-level timings for accurate scene boundary splitting */
+  wordTimings?: { word: string; startMs: number; endMs: number }[];
+  /** Target scene duration range in milliseconds */
+  targetDurationMs?: { min: number; max: number };
+}
+
+/** Result from scene planning */
+export interface ScenePlanResult {
+  scenes: PlannedScene[];
+  provider: string;
+}
+
+/** Input for image prompt generation */
+export interface ImagePromptInput {
+  narration: string;
+  summary: string;
+  visualBrief: string;
+  
+  tone: string;
+  themePreset: string;
+  stylePreset: string;
+  /** Previous scene's visual brief for continuity */
+  previousVisualBrief?: string;
+}
+
+/** Result from image prompt generation */
+export interface ImagePromptResult {
+  prompt: string;
+  negativePrompt: string;
+  provider: string;
+}
+
+/** The LLM provider interface — all adapters must implement this */
+export interface LLMProvider {
+  readonly name: string;
+
+  /** Split a transcript into timed scenes with summaries */
+  planScenes(input: ScenePlanInput): Promise<ScenePlanResult>;
+
+  /** Generate an image prompt for a single scene */
+  generateImagePrompt(input: ImagePromptInput): Promise<ImagePromptResult>;
+}

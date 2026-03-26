@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique // URL-safe identifier, also used as filesystem directory name
+  description String?
+  status      String   @default("draft") // draft | scripting | generating | rendering | complete | error
+  statusNote  String?  // human-readable note about current status (e.g. error details)
+  durationMs  Int?     // target video duration in milliseconds
+  tone        String   @default("calm") // calm | educational | storytelling
+  themePreset String   @default("nature") // deep-ocean | volcanic-hellscape | lush-jungle | ...
+  stylePreset String   @default("photorealistic") // photorealistic | watercolor-illustration | oil-painting | ...
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  audioAssets     AudioAsset[]
+  transcript      Transcript?
+  scenes          Scene[]
+  generatedImages GeneratedImage[]
+  renderJobs      RenderJob[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model AudioAsset {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type       String   // "narration" | "music" | "sfx"
+  filename   String   // original or generated filename
+  storagePath String  // relative path within project storage (e.g. "audio/narration-01.mp3")
+  mimeType   String   @default("audio/mpeg")
+  sizeBytes  Int?
+  durationMs Int?
+  label      String?
+  metadata   String?  // JSON blob for provider-specific metadata
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([projectId, type])
+}
+
+model Transcript {
+  id          String   @id @default(cuid())
+  projectId   String   @unique
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fullText    String
+  provider    String?  // which transcription/TTS provider was used
+  wordTimings String?  // JSON blob of word-level timestamps [{word, startMs, endMs}]
+  version     Int      @default(1) // incremented on re-generation
+  storagePath String?  // relative path to stored transcript JSON (e.g. "transcripts/v1.json")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Scene {
+  id              String   @id @default(cuid())
+  projectId       String
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  order           Int      // sequence index within the project (0-based)
+  title           String
+  narration       String   // the narration text for this scene
+  summary         String?  // brief description of what happens in this scene
+  visualBrief     String?  // visual description for image generation context
+  prompt          String?  // image generation prompt derived from narration
+  negativePrompt  String?  // negative prompt for image generation
+  notes           String?  // editor notes / instructions
+  startMs         Int?     // start time in the overall video
+  endMs           Int?     // end time in the overall video
+  sceneStatus     String   @default("planned") // planned | prompt_ready | generating | complete
+  transitionType  String   @default("crossfade") // crossfade | cut | fade-to-black
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  generatedImages GeneratedImage[]
+
+  @@index([projectId])
+  @@unique([projectId, order])
+}
+
+model GeneratedImage {
+  id             String   @id @default(cuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sceneId        String?
+  scene          Scene?   @relation(fields: [sceneId], references: [id], onDelete: SetNull)
+  prompt         String
+  negativePrompt String?
+  provider       String?  // "dall-e" | "stable-diffusion" | "flux" | etc.
+  storagePath    String?  // relative path within project storage (e.g. "images/scene-01-v1.png")
+  url            String?  // remote URL if not yet downloaded
+  mimeType       String   @default("image/png")
+  width          Int?
+  height         Int?
+  sizeBytes      Int?
+  status         String   @default("pending") // pending | generating | complete | failed
+  error          String?
+  metadata       String?  // JSON blob for provider-specific metadata
+  createdAt      DateTime @default(now())
+
+  @@index([projectId])
+  @@index([sceneId])
+  @@index([status])
+}
+
+model RenderJob {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status      String    @default("queued") // queued | rendering | complete | failed
+  outputPath  String?   // relative path within project storage (e.g. "renders/final-v1.mp4")
+  exportPath  String?   // path in exports/ subfolder for final delivery
+  format      String    @default("mp4")
+  resolution  String    @default("1920x1080")
+  fps         Int       @default(30)
+  progress    Float     @default(0) // 0.0 - 1.0
+  error       String?
+  metadata    String?   // JSON blob for render settings / stats
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([projectId])
+  @@index([status])
+}
