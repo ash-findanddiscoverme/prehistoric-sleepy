@@ -96,12 +96,32 @@ export interface ProjectDetail {
   themePreset: ThemePreset;
   stylePreset: StylePreset;
   durationMs: number | null;
+  topic: string | null;
+  targetDurationMin: number | null;
+  scriptStatus: string;
+  voiceId: string | null;
+  voiceSpeed: number | null;
   createdAt: string;
   updatedAt: string;
+  scriptSections: ScriptSectionDTO[];
   scenes: SceneDTO[];
   transcript: TranscriptDTO | null;
   audioAssets: AudioAssetDTO[];
   renderJobs: RenderJobDTO[];
+}
+
+export interface ScriptSectionDTO {
+  id: string;
+  order: number;
+  title: string;
+  summary: string | null;
+  content: string | null;
+  targetWords: number | null;
+  audioAssetId: string | null;
+  videoPath: string | null;
+  sceneCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SceneDTO {
@@ -118,6 +138,13 @@ export interface SceneDTO {
   endMs: number | null;
   sceneStatus: SceneStatus;
   transitionType: string;
+  shotType: string | null;
+  scenePurpose: string | null;
+  importanceScore: number | null;
+  cameraMotion: string | null;
+  emotionalTone: string | null;
+  continuityNote: string | null;
+  scriptSectionId: string | null;
   images: GeneratedImageDTO[];
 }
 
@@ -181,6 +208,7 @@ export interface RenderJobDTO {
   resolution: string;
   fps: number;
   error: string | null;
+  metadata: string | null;
   createdAt: string;
 }
 
@@ -189,6 +217,8 @@ export interface RenderJobDTO {
 export interface CreateProjectInput {
   title: string;
   description?: string;
+  topic?: string;
+  targetDurationMin?: number;
   
   tone?: ProjectTone;
   themePreset?: ThemePreset;

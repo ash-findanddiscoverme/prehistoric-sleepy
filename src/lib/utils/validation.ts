@@ -6,6 +6,8 @@ import { PROJECT_TONES, PROJECT_STATUSES, TRANSITION_TYPES, THEME_PRESETS, STYLE
 export const createProjectSchema = z.object({
   title: z.string().min(1, "Title is required").max(200),
   description: z.string().max(2000).optional(),
+  topic: z.string().max(5000).optional(),
+  targetDurationMin: z.number().int().min(1).max(120).optional(),
   
   tone: z.enum(PROJECT_TONES).optional().default("calm"),
   themePreset: z.enum(THEME_PRESETS).optional().default("nature"),
@@ -17,6 +19,8 @@ export type CreateProjectSchema = z.infer<typeof createProjectSchema>;
 export const updateProjectSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(2000).optional(),
+  topic: z.string().max(5000).optional(),
+  targetDurationMin: z.number().int().min(1).max(120).optional(),
   
   tone: z.enum(PROJECT_TONES).optional(),
   themePreset: z.enum(THEME_PRESETS).optional(),

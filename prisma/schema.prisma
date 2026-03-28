@@ -18,9 +18,17 @@ model Project {
   tone        String   @default("calm") // calm | educational | storytelling
   themePreset String   @default("nature") // deep-ocean | volcanic-hellscape | lush-jungle | ...
   stylePreset String   @default("photorealistic") // photorealistic | watercolor-illustration | oil-painting | ...
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  topic            String?
+  targetDurationMin Int?
+  scriptStatus     String   @default("none")
+  voiceId          String?
+  voiceSpeed       Float?   @default(1.0)
+  pipelineState    String?
+  pipelineVersion  Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
+  scriptSections  ScriptSection[]
   audioAssets     AudioAsset[]
   transcript      Transcript?
   scenes          Scene[]
@@ -29,6 +37,26 @@ model Project {
 
   @@index([status])
   @@index([createdAt])
+}
+
+model ScriptSection {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  order       Int
+  title       String
+  summary     String?
+  content     String?
+  targetWords    Int?
+  audioAssetId   String?
+  videoPath      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  scenes         Scene[]
+
+  @@index([projectId])
+  @@unique([projectId, order])
 }
 
 model AudioAsset {
@@ -66,7 +94,9 @@ model Transcript {
 model Scene {
   id              String   @id @default(cuid())
   projectId       String
-  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scriptSectionId String?
+  project         Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scriptSection   ScriptSection? @relation(fields: [scriptSectionId], references: [id], onDelete: SetNull)
   order           Int      // sequence index within the project (0-based)
   title           String
   narration       String   // the narration text for this scene
@@ -78,14 +108,20 @@ model Scene {
   startMs         Int?     // start time in the overall video
   endMs           Int?     // end time in the overall video
   sceneStatus     String   @default("planned") // planned | prompt_ready | generating | complete
-  transitionType  String   @default("crossfade") // crossfade | cut | fade-to-black
+  transitionType  String   @default("crossfade")
+  shotType        String?
+  scenePurpose    String?
+  importanceScore Int?
+  cameraMotion    String?
+  emotionalTone   String?
+  continuityNote  String? // crossfade | cut | fade-to-black
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   generatedImages GeneratedImage[]
 
   @@index([projectId])
-  @@unique([projectId, order])
+  @@index([projectId, order])
 }
 
 model GeneratedImage {

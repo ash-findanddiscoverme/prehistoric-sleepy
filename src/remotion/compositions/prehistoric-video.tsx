@@ -3,6 +3,7 @@ import {
   AbsoluteFill,
   Audio,
   Sequence,
+  staticFile,
   useVideoConfig,
 } from "remotion";
 import { NarratedScene } from "../components/narrated-scene";
@@ -45,7 +46,7 @@ export const NarratedVideo: React.FC<VideoProps> = (props) => {
             name={"scene-" + scene.order}
           >
             <NarratedScene
-              imageSrc={scene.imagePath ?? ""}
+              imageSrc={scene.imagePath ? staticFile(scene.imagePath) : ""}
               durationInFrames={durationFrames + (isFirst ? 0 : CROSSFADE_FRAMES) + CROSSFADE_FRAMES}
               motionPreset={motionPreset}
               fadeInFrames={fadeIn}
@@ -65,7 +66,7 @@ export const NarratedVideo: React.FC<VideoProps> = (props) => {
 
       {audioPath && (
         <Sequence from={0} name="narration-audio">
-          <Audio src={audioPath} volume={1} />
+          <Audio src={staticFile(audioPath)} volume={1} />
         </Sequence>
       )}
     </AbsoluteFill>

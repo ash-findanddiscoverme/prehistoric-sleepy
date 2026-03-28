@@ -4,8 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { AudioUpload } from "@/components/projects/audio-upload";
 import { AudioList } from "@/components/projects/audio-list";
-import { TranscriptionPanel } from "@/components/projects/transcription-panel";
-import { ScenePanel } from "@/components/projects/scene-panel";
+import { ScriptPanel } from "@/components/projects/script-panel";
 import { RenderPanel } from "@/components/projects/render-panel";
 import { formatDate, formatDuration, capitalize, pipelineProgress, STATUS_LABELS } from "@/lib/utils";
 
@@ -107,6 +106,18 @@ export default async function ProjectDetailPage({
         </section>
       )}
 
+      <ScriptPanel
+        projectId={project.id}
+        topic={project.topic}
+        targetDurationMin={project.targetDurationMin}
+        scriptStatus={project.scriptStatus}
+        scriptSections={project.scriptSections}
+        voiceId={project.voiceId}
+        voiceSpeed={project.voiceSpeed}
+        audioAssets={project.audioAssets}
+        scenes={project.scenes}
+      />
+
       {/* Audio section — upload + list */}
       <section className="mb-8">
         <h2 className="section-heading mb-3">
@@ -123,20 +134,6 @@ export default async function ProjectDetailPage({
         </div>
       </section>
 
-      {/* Transcription — trigger + display */}
-      <TranscriptionPanel
-        projectId={project.id}
-        transcript={project.transcript}
-        audioAssets={project.audioAssets}
-      />
-
-      {/* Scenes — planning, prompt generation, editable review */}
-      <ScenePanel
-        projectId={project.id}
-        scenes={project.scenes}
-        transcript={project.transcript}
-        audioAssets={project.audioAssets}
-      />
 
       {/* Rendering — trigger renders and track progress */}
       <RenderPanel

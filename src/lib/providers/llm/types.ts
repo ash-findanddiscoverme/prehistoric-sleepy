@@ -61,3 +61,59 @@ export interface LLMProvider {
   /** Generate an image prompt for a single scene */
   generateImagePrompt(input: ImagePromptInput): Promise<ImagePromptResult>;
 }
+
+export type ShotType =
+  | "extreme-wide"
+  | "wide"
+  | "medium"
+  | "close-up"
+  | "extreme-close"
+  | "aerial"
+  | "low-angle"
+  | "pov"
+  | "abstract";
+
+export type ScenePurpose =
+  | "establishing"
+  | "narrative"
+  | "emotional"
+  | "detail"
+  | "transition"
+  | "climax"
+  | "reflection";
+
+export interface CinematicScene {
+  index: number;
+  title: string;
+  narration: string;
+  startWordIndex: number;
+  endWordIndex: number;
+  purpose: ScenePurpose;
+  shotType: ShotType;
+  visualFocus: string;
+  environmentDesc: string;
+  lightingDesc: string;
+  cameraMotion: string;
+  emotionalTone: string;
+  importanceScore: number;
+  prompt: string;
+  negativePrompt: string;
+  continuityNote: string;
+}
+
+export interface CinematicPlanInput {
+  narration: string;
+  sectionTitle: string;
+  sectionSummary: string;
+  overallTopic: string;
+  tone: string;
+  stylePreset: string;
+  wordTimings: { word: string; startMs: number; endMs: number }[];
+  previousSectionSummary?: string;
+  nextSectionSummary?: string;
+}
+
+export interface CinematicPlanResult {
+  scenes: CinematicScene[];
+  provider: string;
+}

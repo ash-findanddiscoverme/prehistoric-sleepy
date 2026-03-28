@@ -5,7 +5,11 @@ import type {
   ImagePromptInput,
   ImagePromptResult,
   PlannedScene,
+  CinematicPlanInput,
+  CinematicPlanResult,
+  CinematicScene,
 } from "./types";
+import { buildStyleBlock, getStyleNegatives } from "./style-definitions";
 import { STYLE_RULES } from "./mock-provider";
 
 const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
@@ -260,5 +264,192 @@ Return JSON with "prompt" and "negativePrompt".`;
       negativePrompt: parsed.negativePrompt ?? STYLE_RULES.negativeModifiers.join(", "),
       provider: this.name,
     };
+  }
+
+
+  async planCinematicScenes(input: CinematicPlanInput): Promise<CinematicPlanResult> {
+    const {
+      narration,
+      sectionTitle,
+      sectionSummary,
+      overallTopic,
+      tone,
+      stylePreset,
+      wordTimings,
+      previousSectionSummary,
+      nextSectionSummary,
+    } = input;
+
+    const lastWordEndMs =
+      wordTimings.length > 0 ? wordTimings[wordTimings.length - 1].endMs : 0;
+
+    const systemParts: string[] = [
+      "You are a cinematic director planning visual scenes for a narrated video. You must analyze the narration, identify key visual moments, and create detailed image generation prompts.",
+      "",
+      "CONTEXT:",
+      `Topic: ${overallTopic}`,
+      `Section: ${sectionTitle}`,
+      `Section Summary: ${sectionSummary}`,
+      `Tone: ${tone}`,
+      previousSectionSummary ? `Previous section: ${previousSectionSummary}` : "",
+      nextSectionSummary ? `Next section: ${nextSectionSummary}` : "",
+      "",
+      "STYLE ENFORCEMENT:",
+      buildStyleBlock(stylePreset),
+      "",
+      "SCENE PLANNING RULES:",
+      "- Identify 3-12 visual moments in the narration",
+      "- Each scene maps to consecutive words (by index) from the narration",
+      "- Important moments (score 7-10): shorter scenes (5-15 seconds) for impact",
+      "- Narrative passages (score 4-6): medium scenes (15-25 seconds)",
+      "- Transitions (score 1-3): brief scenes (8-12 seconds)",
+      "- Every word must belong to exactly one scene, in order",
+      "",
+      "SHOT VARIATION RULES:",
+      "- Never use the same shotType more than twice consecutively",
+      "- Alternate between wide and close compositions",
+      "- Include at least one close-up or extreme-close per 5 scenes",
+      "- Include at least one extreme-wide or aerial per section",
+      "- Vary camera motion between scenes",
+      "",
+      "SCENE TYPES (purpose):",
+      "- establishing: set the visual world, wide shots, environment focus",
+      "- narrative: advance the story, show what is being described",
+      "- emotional: evoke feeling, abstract or symbolic imagery",
+      "- detail: zoom into specifics, macro textures, close examination",
+      "- transition: visual bridge, shift in environment or mood",
+      "- climax: peak visual moment, most dramatic composition",
+      "- reflection: calm pause, contemplative imagery",
+      "",
+      "SHOT TYPES:",
+      "- extreme-wide: vast landscape, tiny subject, sense of scale",
+      "- wide: full environment with subject visible",
+      "- medium: subject in context, waist-up equivalent",
+      "- close-up: tight on subject detail, texture visible",
+      "- extreme-close: macro detail, abstract patterns from real objects",
+      "- aerial: overhead or high-angle drone perspective",
+      "- low-angle: looking upward, imposing, powerful",
+      "- pov: first-person perspective, immersive",
+      "- abstract: non-literal, conceptual, symbolic",
+      "",
+      "PROMPT WRITING RULES:",
+      "- Line 1: Primary subject with specific physical detail (material, colour, form)",
+      "- Line 2: Environment and setting with spatial depth",
+      "- Line 3: Lighting direction, quality, and atmosphere",
+      "- Line 4: Camera angle, lens, depth of field, composition",
+      "- Line 5: Style modifiers from the style preset",
+      "- Total: 40-80 words per prompt",
+      "- FORBIDDEN words: beautiful, stunning, amazing, epic, breathtaking, gorgeous",
+      "- USE specific words: textured, weathered, luminous, silhouetted, diffused, granular",
+      "- Each prompt must be unique in structure, do not repeat sentence patterns",
+      "",
+      "NEGATIVE PROMPT:",
+      `Use this base for all scenes: ${getStyleNegatives(stylePreset)}`,
+      "Add scene-specific negatives when needed.",
+      "",
+      "CONTINUITY:",
+      "- If scenes share a location, note what carries forward",
+      "- Colour palette should evolve gradually",
+      "- Maintain environmental consistency within related scenes",
+      "",
+      "OUTPUT FORMAT:",
+      'Return a JSON object with a "scenes" array. Each scene must have:',
+      "- title: evocative 3-5 word title",
+      "- narration: exact verbatim text from the transcript for this scene",
+      "- startWordIndex: index of first word (0-based)",
+      "- endWordIndex: index of last word (inclusive)",
+      "- purpose: one of the scene purpose types",
+      "- shotType: one of the shot types",
+      "- visualFocus: the primary visual subject (1-2 sentences)",
+      "- environmentDesc: the setting/background (1 sentence)",
+      '- lightingDesc: specific lighting (e.g. "low sun from the left casting long shadows")',
+      '- cameraMotion: camera movement (e.g. "slow dolly forward", "static tripod", "gentle pan right")',
+      "- emotionalTone: single word or short phrase",
+      "- importanceScore: 1-10",
+      "- prompt: the full Leonardo.ai image generation prompt (40-80 words)",
+      "- negativePrompt: negative prompt string",
+      "- continuityNote: what links to previous/next scene",
+    ];
+
+    const systemPrompt = systemParts.filter((l) => l !== undefined).join("\n");
+
+    const userMessage = [
+      "NARRATION:",
+      input.narration,
+      "",
+      `WORD COUNT: ${wordTimings.length} words`,
+      `TOTAL DURATION: ${Math.round(lastWordEndMs / 1000)} seconds`,
+      "",
+      "Plan the scenes. Return ONLY valid JSON.",
+    ].join("\n");
+
+    const response = await fetch(OPENAI_CHAT_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userMessage },
+        ],
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+        max_tokens: 16000,
+      }),
+    });
+
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => "unknown error");
+      throw new Error(
+        `OpenAI cinematic planning failed (${response.status}): ${errorBody}`
+      );
+    }
+
+    const data = await response.json();
+    const respContent = data.choices?.[0]?.message?.content ?? "{}";
+
+    let parsed: { scenes?: Record<string, unknown>[] };
+    try {
+      parsed = JSON.parse(respContent);
+    } catch {
+      throw new Error("Failed to parse cinematic planning response as JSON");
+    }
+
+    const rawScenes = parsed.scenes ?? [];
+
+
+    const scenes: CinematicScene[] = rawScenes
+      .filter(
+        (s) =>
+          typeof s.title === "string" &&
+          typeof s.narration === "string" &&
+          typeof s.prompt === "string" &&
+          typeof s.startWordIndex === "number" &&
+          typeof s.endWordIndex === "number"
+      )
+      .map((s, idx) => ({
+        index: idx,
+        title: s.title as string,
+        narration: s.narration as string,
+        startWordIndex: s.startWordIndex as number,
+        endWordIndex: s.endWordIndex as number,
+        purpose: (s.purpose as CinematicScene["purpose"]) ?? "narrative",
+        shotType: (s.shotType as CinematicScene["shotType"]) ?? "wide",
+        visualFocus: (s.visualFocus as string) ?? "",
+        environmentDesc: (s.environmentDesc as string) ?? "",
+        lightingDesc: (s.lightingDesc as string) ?? "",
+        cameraMotion: (s.cameraMotion as string) ?? "static tripod",
+        emotionalTone: (s.emotionalTone as string) ?? "",
+        importanceScore: (s.importanceScore as number) ?? 5,
+        prompt: s.prompt as string,
+        negativePrompt: (s.negativePrompt as string) ?? getStyleNegatives(stylePreset),
+        continuityNote: (s.continuityNote as string) ?? "",
+      }));
+
+    return { scenes, provider: this.name };
   }
 }

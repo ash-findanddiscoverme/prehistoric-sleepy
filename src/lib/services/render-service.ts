@@ -3,7 +3,7 @@ import { getProject } from "@/lib/db/projects";
 import {
   createRenderJob,
   startRenderJob,
-  updateRenderProgress,
+  updateRenderPhase,
   completeRenderJob,
   failRenderJob,
 } from "@/lib/db/render-jobs";
@@ -52,48 +52,44 @@ export async function buildVideoProps(
   const narrationAsset = project.audioAssets.find((a) => a.type === "narration");
   let audioPath: string | undefined;
   if (narrationAsset) {
-      const absAudioPath = storage.resolveAbsolutePath(project.slug, narrationAsset.storagePath);
-      try {
-        const fs = await import('fs');
-        const audioBuffer = fs.readFileSync(absAudioPath);
-        const audioExt = narrationAsset.storagePath.split('.').pop()?.toLowerCase() || 'mp3';
-        const audioMime = audioExt === 'mp3' ? 'audio/mpeg' : 'audio/' + audioExt;
-        audioPath = 'data:' + audioMime + ';base64,' + audioBuffer.toString('base64');
-      } catch (e) {
-        console.error('Failed to read audio:', absAudioPath, e);
-      }
+      audioPath = "projects/" + project.slug + "/" + narrationAsset.storagePath;
   }
 
-  // Build scene data with resolved image paths
+  // Sort scenes by section order, then scene order within each section
+  const sortedScenes = [...project.scenes].sort((a, b) => {
+    const secA = project.scriptSections.find((s) => s.id === a.scriptSectionId);
+    const secB = project.scriptSections.find((s) => s.id === b.scriptSectionId);
+    const secOrderA = secA?.order ?? 999;
+    const secOrderB = secB?.order ?? 999;
+    if (secOrderA !== secOrderB) return secOrderA - secOrderB;
+    return a.order - b.order;
+  });
+
+  // Build scene data with resolved image paths using cumulative timing
   const scenes: SceneData[] = [];
-  for (const scene of project.scenes) {
-    // Find the first complete image for this scene
+  let cumulativeMs = 0;
+  for (const scene of sortedScenes) {
     const image = scene.images.find((img) => img.status === "complete" && img.storagePath);
     let imagePath: string | undefined;
     if (image?.storagePath) {
-      const absPath = storage.resolveAbsolutePath(project.slug, image.storagePath);
-      try {
-        const fs = await import('fs');
-        const imgBuffer = fs.readFileSync(absPath);
-        const ext = image.storagePath.split('.').pop()?.toLowerCase() || 'png';
-        const mime = ext === 'jpg' ? 'image/jpeg' : 'image/' + ext;
-        imagePath = 'data:' + mime + ';base64,' + imgBuffer.toString('base64');
-      } catch (e) {
-        console.error('Failed to read img:', absPath, e);
-      }
+      imagePath = "projects/" + project.slug + "/" + image.storagePath;
     }
+
+    const sceneDuration = (scene.endMs ?? 30000) - (scene.startMs ?? 0);
 
     scenes.push({
       id: scene.id,
-      order: scene.order,
+      order: scenes.length,
       title: scene.title,
       narration: scene.narration,
       imagePath,
-      startMs: scene.startMs ?? scene.order * 30000,
-      endMs: scene.endMs ?? (scene.order + 1) * 30000,
-      motionPreset: getPresetForScene(scene.order),
+      startMs: cumulativeMs,
+      endMs: cumulativeMs + sceneDuration,
+      motionPreset: getPresetForScene(scenes.length),
       transitionType: scene.transitionType,
     });
+
+    cumulativeMs += sceneDuration;
   }
 
   const audioDurationMs = narrationAsset?.durationMs ?? 0;
@@ -215,14 +211,14 @@ async function executeRender(
 ): Promise<void> {
   try {
     await startRenderJob(jobId);
-    await updateRenderProgress(jobId, 0.05);
+    await updateRenderPhase(jobId, 0.05, "Initializing render...");
 
     // Dynamic import of Remotion APIs (server-only, heavy deps)
     const { bundle } = await import("@remotion/bundler");
     const { renderMedia, selectComposition } = await import("@remotion/renderer");
 
     // 1. Bundle the Remotion project
-    await updateRenderProgress(jobId, 0.1);
+    await updateRenderPhase(jobId, 0.1, "Bundling Remotion project...");
     const entryPoint = path.resolve(process.cwd(), "src/remotion/index.ts");
     const bundleLocation = await bundle({
       entryPoint,
@@ -231,7 +227,7 @@ async function executeRender(
       webpackOverride: (config) => config,
     });
 
-    await updateRenderProgress(jobId, 0.2);
+    await updateRenderPhase(jobId, 0.2, "Bundle complete. Preparing composition...");
 
     // 2. Select composition and compute metadata
     const composition = await selectComposition({
@@ -240,7 +236,7 @@ async function executeRender(
       inputProps: videoProps,
     });
 
-    await updateRenderProgress(jobId, 0.25);
+    await updateRenderPhase(jobId, 0.25, "Composition ready. Starting frame render...");
 
     // 3. Render to a temp file
     const fs = await import("fs");
@@ -256,14 +252,16 @@ async function executeRender(
       codec: "h264",
       outputLocation: outputPath,
       inputProps: videoProps,
+      concurrency: 4,
+      timeoutInMilliseconds: 600000,
       onProgress: ({ progress }) => {
-        // Map render progress to 0.25-0.9 range
         const scaledProgress = 0.25 + progress * 0.65;
-        updateRenderProgress(jobId, scaledProgress).catch(() => {});
+        const pct = Math.round(progress * 100);
+        updateRenderPhase(jobId, scaledProgress, `Rendering frames... (${pct}%)`).catch(() => {});
       },
     });
 
-    await updateRenderProgress(jobId, 0.9);
+    await updateRenderPhase(jobId, 0.9, "Frames complete. Encoding final video...");
 
     // 4. Read output and store in project storage
     const outputBuffer = fs.readFileSync(outputPath);

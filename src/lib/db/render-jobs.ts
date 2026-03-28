@@ -94,3 +94,17 @@ export async function listRenderJobs(projectId: string) {
 export async function getRenderJob(jobId: string) {
   return prisma.renderJob.findUniqueOrThrow({ where: { id: jobId } });
 }
+
+export async function updateRenderPhase(jobId: string, progress: number, phase: string) {
+  return prisma.renderJob.update({
+    where: { id: jobId },
+    data: { 
+      progress: Math.min(1, Math.max(0, progress)),
+      metadata: JSON.stringify({ phase, updatedAt: Date.now() }),
+    },
+  });
+}
+
+export async function deleteRenderJob(jobId: string) {
+  return prisma.renderJob.delete({ where: { id: jobId } });
+}

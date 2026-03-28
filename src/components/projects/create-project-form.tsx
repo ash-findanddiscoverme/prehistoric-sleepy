@@ -35,10 +35,25 @@ const STYLE_LABELS: Record<string, string> = {
   custom: "Custom",
 };
 
+const DURATION_PRESETS = [5, 10, 15, 30, 60] as const;
+
 export function CreateProjectForm() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [targetDurationMin, setTargetDurationMin] = useState<number | null>(null);
+  const [customDuration, setCustomDuration] = useState("");
+
+  function selectPresetDuration(minutes: number) {
+    setTargetDurationMin(minutes);
+    setCustomDuration("");
+  }
+
+  function handleCustomDurationChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const val = e.target.value;
+    setCustomDuration(val);
+    setTargetDurationMin(val ? parseInt(val, 10) : null);
+  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -46,14 +61,18 @@ export function CreateProjectForm() {
     setError(null);
 
     const formData = new FormData(e.currentTarget);
-    const body = {
+    const body: Record<string, unknown> = {
       title: formData.get("title") as string,
       description: (formData.get("description") as string) || undefined,
-      
+      topic: (formData.get("topic") as string) || undefined,
       tone: formData.get("tone") as ProjectTone,
       themePreset: formData.get("themePreset") as ThemePreset,
       stylePreset: formData.get("stylePreset") as StylePreset,
     };
+
+    if (targetDurationMin && targetDurationMin > 0) {
+      body.targetDurationMin = targetDurationMin;
+    }
 
     try {
       const res = await fetch("/api/projects", {
@@ -95,6 +114,20 @@ export function CreateProjectForm() {
           required
           placeholder="e.g. My Video Project"
           className="input w-full"
+        />
+      </div>
+
+      <div>
+        <label htmlFor="topic" className="block text-sm font-medium text-slate-300 mb-1">
+          Topic / Idea
+          <span className="text-slate-400 font-normal ml-1">(optional)</span>
+        </label>
+        <textarea
+          id="topic"
+          name="topic"
+          rows={3}
+          placeholder="Describe the topic or idea for your video narration..."
+          className="input w-full resize-y"
         />
       </div>
 
@@ -149,6 +182,39 @@ export function CreateProjectForm() {
             </option>
           ))}
         </select>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-slate-300 mb-2">
+          Target Duration
+          <span className="text-slate-400 font-normal ml-1">(optional)</span>
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {DURATION_PRESETS.map((mins) => (
+            <button
+              key={mins}
+              type="button"
+              onClick={() => selectPresetDuration(mins)}
+              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                targetDurationMin === mins && customDuration === ""
+                  ? "bg-indigo-600 text-white"
+                  : "bg-deep-700 text-slate-300 hover:bg-deep-600"
+              }`}
+            >
+              {mins} min
+            </button>
+          ))}
+          <input
+            type="number"
+            min={1}
+            max={120}
+            placeholder="Custom"
+            value={customDuration}
+            onChange={handleCustomDurationChange}
+            className="input w-24 text-sm text-center"
+          />
+        </div>
+        <input type="hidden" name="targetDurationMin" value={targetDurationMin ?? ""} />
       </div>
 
       <div>
