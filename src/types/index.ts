@@ -118,6 +118,7 @@ export interface ScriptSectionDTO {
   content: string | null;
   targetWords: number | null;
   audioAssetId: string | null;
+  narrationVerified: boolean;
   videoPath: string | null;
   sceneCount: number;
   createdAt: string;
@@ -182,6 +183,7 @@ export interface AudioAssetDTO {
   sizeBytes: number | null;
   durationMs: number | null;
   label: string | null;
+  createdAt: string;
 }
 
 export interface GeneratedImageDTO {

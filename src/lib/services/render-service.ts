@@ -10,7 +10,9 @@ import {
 import { storage } from "@/lib/storage";
 import type { VideoProps, SceneData } from "@/remotion/types";
 import { calculateTotalFrames } from "@/remotion/types";
-import { getPresetForScene } from "@/remotion/motion-utils";
+import { getPresetForScene, mapCameraMotion } from "@/remotion/motion-utils";
+import { enqueueRender } from "@/lib/services/render-queue";
+import { prisma } from "@/lib/db/prisma";
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -280,5 +282,114 @@ async function executeRender(
     // #endregion
     console.error("Render error:", errorMsg);
     await failRenderJob(jobId, errorMsg).catch(() => {});
+  }
+}
+
+// ─── Render Single Section ─────────────────────────────────────────────
+
+export async function renderSection(
+  input: { projectId: string; sectionId: string; quality?: RenderQuality }
+): Promise<TriggerRenderResult> {
+  const { projectId, sectionId, quality = "draft" } = input;
+
+  try {
+    const project = await getProject(projectId);
+    if (!project) return { success: false, error: "Project not found" };
+
+    const section = project.scriptSections.find((s) => s.id === sectionId);
+    if (!section) return { success: false, error: "Section not found" };
+
+    const sectionScenes = project.scenes.filter((s) => s.scriptSectionId === sectionId);
+    if (sectionScenes.length === 0) return { success: false, error: "No scenes in this section" };
+
+    const preset = QUALITY_PRESETS[quality];
+
+    const audioAsset = section.audioAssetId
+      ? project.audioAssets.find((a) => a.id === section.audioAssetId)
+      : null;
+
+    let audioPath: string | undefined;
+    if (audioAsset) {
+      audioPath = "projects/" + project.slug + "/" + audioAsset.storagePath;
+    }
+
+    const scenes: SceneData[] = [];
+    let cumulativeMs = 0;
+
+    const sortedScenes = [...sectionScenes].sort((a, b) => a.order - b.order);
+
+    for (const scene of sortedScenes) {
+      const image = scene.images.find((img) => img.status === "complete" && img.storagePath);
+      let imagePath: string | undefined;
+      if (image?.storagePath) {
+        imagePath = "projects/" + project.slug + "/" + image.storagePath;
+      }
+
+      const sceneDuration = (scene.endMs ?? 30000) - (scene.startMs ?? 0);
+      const motionPreset = mapCameraMotion(scene.cameraMotion) || "slow-zoom-in";
+
+      scenes.push({
+        id: scene.id,
+        order: scenes.length,
+        title: scene.title,
+        narration: scene.narration,
+        imagePath,
+        startMs: cumulativeMs,
+        endMs: cumulativeMs + sceneDuration,
+        motionPreset,
+        transitionType: scene.transitionType,
+      });
+      cumulativeMs += sceneDuration;
+    }
+
+    const audioDurationMs = (audioAsset?.durationMs && audioAsset.durationMs > 0) ? audioAsset.durationMs : cumulativeMs;
+
+    if (audioDurationMs > cumulativeMs && scenes.length > 0) {
+      const lastScene = scenes[scenes.length - 1];
+      lastScene.endMs = audioDurationMs;
+    }
+
+    const videoProps: VideoProps = {
+      projectId,
+      title: section.title,
+      tone: project.tone,
+      audioPath,
+      audioDurationMs,
+      scenes,
+      introDurationSec: 0,
+      endingDurationSec: 0,
+      fps: preset.fps,
+      width: preset.width,
+      height: preset.height,
+    };
+
+    const job = await createRenderJob({
+      projectId,
+      format: "mp4",
+      resolution: preset.width + "x" + preset.height,
+      fps: preset.fps,
+    });
+
+    enqueueRender(async () => {
+      await executeRender(
+        job.id,
+        project.slug,
+        section.title,
+        videoProps,
+        preset.compositionId,
+        { quality, sectionId, sceneCount: scenes.length }
+      );
+
+      await prisma.scriptSection.update({
+        where: { id: sectionId },
+        data: { videoPath: "renders/render-" + job.id + ".mp4" },
+      });
+    }).catch((err) => {
+      console.error("Section render failed:", err);
+    });
+
+    return { success: true, jobId: job.id };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }

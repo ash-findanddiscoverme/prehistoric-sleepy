@@ -1,6 +1,7 @@
 import type { ImageGenProvider } from "./types";
 import { MockImageGenProvider } from "./mock-provider";
 import { LeonardoImageGenProvider } from "./leonardo-provider";
+import { NanoBananaImageGenProvider } from "./nanobanana-provider";
 
 export type { ImageGenProvider } from "./types";
 export type {
@@ -20,6 +21,8 @@ function createProvider(): ImageGenProvider {
   switch (provider) {
     case "leonardo":
       return new LeonardoImageGenProvider();
+    case "nanobanana":
+      return new NanoBananaImageGenProvider();
     case "mock":
       return new MockImageGenProvider();
     default:
@@ -31,3 +34,20 @@ export const imageGenProvider: ImageGenProvider = (() => {
   if (!_instance) _instance = createProvider();
   return _instance;
 })();
+
+
+export function getImageProvider(name?: string): ImageGenProvider {
+  if (!name || name === (process.env.IMAGE_GEN_PROVIDER ?? "mock")) {
+    return imageGenProvider;
+  }
+  switch (name) {
+    case "leonardo":
+      return new LeonardoImageGenProvider();
+    case "nanobanana":
+      return new NanoBananaImageGenProvider();
+    case "mock":
+      return new MockImageGenProvider();
+    default:
+      return imageGenProvider;
+  }
+}

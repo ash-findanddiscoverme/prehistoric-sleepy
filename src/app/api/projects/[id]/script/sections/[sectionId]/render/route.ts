@@ -1,30 +1,35 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/db/prisma";
+import { renderSection } from "@/lib/services/render-service";
+import { getRenderQueueStatus } from "@/lib/services/render-queue";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string; sectionId: string }> }
 ) {
   try {
     const { id: projectId, sectionId } = await params;
 
-    const scenes = await prisma.scene.findMany({
-      where: { projectId, scriptSectionId: sectionId, sceneStatus: { not: "planned" } },
-      include: { generatedImages: { where: { status: "complete" }, orderBy: { createdAt: "desc" }, take: 1 } },
-      orderBy: { order: "asc" },
-    });
+    let quality: "draft" | "production" = "draft";
+    try {
+      const body = await request.json();
+      if (body.quality === "production") quality = "production";
+    } catch {}
 
-    if (scenes.length < 1) {
-      return NextResponse.json({ error: "No scenes with images to render" }, { status: 400 });
+    const result = await renderSection({ projectId, sectionId, quality });
+
+    if (!result.success) {
+      return NextResponse.json({ error: result.error }, { status: 400 });
     }
+
+    const queueStatus = getRenderQueueStatus();
 
     return NextResponse.json({
       success: true,
-      message: "Section render queued",
-      sceneCount: scenes.length,
+      jobId: result.jobId,
+      queuePosition: queueStatus.pending,
     });
   } catch (error) {
-    console.error("Failed to render section:", error);
-    return NextResponse.json({ error: "Failed to render section" }, { status: 500 });
+    console.error("Failed to start section render:", error);
+    return NextResponse.json({ error: "Failed to start render" }, { status: 500 });
   }
 }

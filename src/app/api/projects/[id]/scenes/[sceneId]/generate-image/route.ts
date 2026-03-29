@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateSceneImages } from "@/lib/services/image-generation-service";
 
-/** POST /api/projects/:id/scenes/:sceneId/generate-image — generate image(s) for a scene */
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string; sceneId: string }> }
@@ -9,21 +8,23 @@ export async function POST(
   try {
     const { id, sceneId } = await params;
 
-    // Optional count from body
     let count = 1;
+    let providerOverride: string | undefined;
     try {
       const body = await request.json();
       if (body.count && typeof body.count === "number") {
-        count = Math.min(Math.max(body.count, 1), 4); // 1-4 images
+        count = Math.min(Math.max(body.count, 1), 4);
       }
-    } catch {
-      // No body or invalid JSON — use defaults
-    }
+      if (body.provider && typeof body.provider === "string") {
+        providerOverride = body.provider;
+      }
+    } catch {}
 
     const result = await generateSceneImages({
       projectId: id,
       sceneId,
       count,
+      providerOverride,
     });
 
     if (!result.success) {

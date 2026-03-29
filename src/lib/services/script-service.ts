@@ -125,20 +125,39 @@ export async function generateScriptContent(projectId: string) {
 
   for (const section of sections) {
     const prompt = [
-      `You are a professional scriptwriter writing narration content for a video.`,
-      `Topic: ${project.topic}`,
-      `Tone: ${project.tone}`,
-      ``,
-      `Section title: ${section.title}`,
-      `Section summary: ${section.summary ?? ""}`,
-      `Target word count: ${section.targetWords ?? 200} words`,
+      "You are a professional scriptwriter writing narration for a video that will be read aloud by an AI voice (ElevenLabs v3).",
+      "",
+      "Topic: " + (project.topic ?? ""),
+      "Tone: " + project.tone,
+      "",
+      "Section title: " + section.title,
+      "Section summary: " + (section.summary ?? ""),
+      "Target word count: " + (section.targetWords ?? 200) + " words",
       previousContent
-        ? `\nPrevious section content (for narrative flow):\n"""\n${previousContent}\n"""`
-        : `This is the first section of the script.`,
-      ``,
-      `Write ONLY the narration text for this section. Do not include the section title or any meta-commentary.`,
+        ? "\nPrevious section content (for narrative flow):\n" + previousContent.substring(0, 500)
+        : "This is the first section of the script.",
+      "",
+      "WRITING STYLE RULES:",
+      "- Write in a natural, conversational narrative style",
+      "- Use varied sentence lengths - mix short punchy sentences with longer flowing ones",
+      "- Use ellipses (...) for natural pauses and thoughtful moments",
+      "- Use dashes (--) for dramatic pauses or asides",
+      "- Emphasise KEY words by writing them naturally in context",
+      "- Write as if speaking to a listener, not reading an essay",
+      "- Include rhetorical questions to engage the listener",
+      "- Use sensory language - describe what things look, sound, and feel like",
+      "- Build paragraphs with a rhythm: setup, development, payoff",
+      "- Vary paragraph length - some short single-line paragraphs for impact",
+      "",
+      "FORBIDDEN:",
+      "- Do not include section titles or headings",
+      "- Do not include meta-commentary or instructions",
+      "- Do not use bullet points or lists",
+      "- Do not start with 'In this section' or 'Let us explore'",
+      "- Do not use overly academic or formal language",
+      "",
+      "Write ONLY the narration text.",
     ].join("\n");
-
     const content = await callOpenAI(
       [{ role: "user", content: prompt }],
       { temperature: 0.7 }
@@ -204,7 +223,7 @@ export async function reviseSection(
   }
 
   const prompt = [
-    "You are a professional scriptwriter revising narration content for a video.",
+    "You are a professional scriptwriter revising narration for a video that will be read aloud by an AI voice (ElevenLabs v3).",
     "Topic: " + (project.topic ?? ""),
     "Tone: " + project.tone,
     "",
@@ -222,10 +241,28 @@ export async function reviseSection(
     feedback,
     '"""',
     "",
+    "WRITING STYLE RULES:",
+    "- Write in a natural, conversational narrative style",
+    "- Use varied sentence lengths - mix short punchy sentences with longer flowing ones",
+    "- Use ellipses (...) for natural pauses and thoughtful moments",
+    "- Use dashes (--) for dramatic pauses or asides",
+    "- Emphasise KEY words by writing them naturally in context",
+    "- Write as if speaking to a listener, not reading an essay",
+    "- Include rhetorical questions to engage the listener",
+    "- Use sensory language - describe what things look, sound, and feel like",
+    "- Build paragraphs with a rhythm: setup, development, payoff",
+    "- Vary paragraph length - some short single-line paragraphs for impact",
+    "",
+    "FORBIDDEN:",
+    "- Do not include section titles or headings",
+    "- Do not include meta-commentary or instructions",
+    "- Do not use bullet points or lists",
+    "- Do not start with 'In this section' or 'Let us explore'",
+    "- Do not use overly academic or formal language",
+    "",
     "Rewrite the section content based on the feedback. Keep the same target word count.",
-    "Write ONLY the revised narration text. Do not include the section title or any meta-commentary.",
+    "Write ONLY the revised narration text.",
   ].join("\n");
-
   const revised = await callOpenAI(
     [{ role: "user", content: prompt }],
     { temperature: 0.7 }
@@ -257,22 +294,42 @@ export async function generateSingleSectionContent(
 
   const section = sections[sectionIdx];
   const prevSection = sectionIdx > 0 ? sections[sectionIdx - 1] : null;
+  const previousContent = prevSection?.content ?? null;
 
   const prompt = [
-    "You are a professional scriptwriter writing narration content for a video.",
+    "You are a professional scriptwriter writing narration for a video that will be read aloud by an AI voice (ElevenLabs v3).",
+    "",
     "Topic: " + (project.topic ?? ""),
     "Tone: " + project.tone,
     "",
     "Section title: " + section.title,
     "Section summary: " + (section.summary ?? ""),
     "Target word count: " + (section.targetWords ?? 200) + " words",
-    prevSection?.content
-      ? "\nPrevious section content (for narrative flow):\n\"\"\"\n" + prevSection.content + "\n\"\"\""
+    previousContent
+      ? "\nPrevious section content (for narrative flow):\n" + previousContent.substring(0, 500)
       : "This is the first section of the script.",
     "",
-    "Write ONLY the narration text for this section. Do not include the section title or any meta-commentary.",
+    "WRITING STYLE RULES:",
+    "- Write in a natural, conversational narrative style",
+    "- Use varied sentence lengths - mix short punchy sentences with longer flowing ones",
+    "- Use ellipses (...) for natural pauses and thoughtful moments",
+    "- Use dashes (--) for dramatic pauses or asides",
+    "- Emphasise KEY words by writing them naturally in context",
+    "- Write as if speaking to a listener, not reading an essay",
+    "- Include rhetorical questions to engage the listener",
+    "- Use sensory language - describe what things look, sound, and feel like",
+    "- Build paragraphs with a rhythm: setup, development, payoff",
+    "- Vary paragraph length - some short single-line paragraphs for impact",
+    "",
+    "FORBIDDEN:",
+    "- Do not include section titles or headings",
+    "- Do not include meta-commentary or instructions",
+    "- Do not use bullet points or lists",
+    "- Do not start with 'In this section' or 'Let us explore'",
+    "- Do not use overly academic or formal language",
+    "",
+    "Write ONLY the narration text.",
   ].join("\n");
-
   const generatedContent = await callOpenAI(
     [{ role: "user", content: prompt }],
     { temperature: 0.7 }

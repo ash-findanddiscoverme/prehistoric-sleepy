@@ -17,7 +17,7 @@ export function Sidebar() {
         </p>
       </div>
 
-      <nav className="flex-1 p-4 space-y-1">
+      <nav className="p-4 space-y-1">
         {NAV_ITEMS.map((item) => (
           <Link
             key={item.href}
@@ -31,6 +31,8 @@ export function Sidebar() {
           </Link>
         ))}
       </nav>
+      <div className="border-t border-deep-700/50" id="sidebar-section-nav" />
+      <div className="flex-1" />
 
       <div className="p-4 border-t border-deep-700/50">
         <p className="text-xs text-slate-500">Local Admin Tool &middot; MVP</p>

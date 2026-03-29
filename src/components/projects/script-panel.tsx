@@ -13,7 +13,7 @@ interface ScriptPanelProps {
   scenes: SceneDTO[];
   voiceId: string | null;
   voiceSpeed: number | null;
-  audioAssets: Array<{ id: string; type: string; filename: string; label: string | null; sizeBytes: number | null; durationMs: number | null }>;
+  audioAssets: Array<{ id: string; type: string; filename: string; label: string | null; sizeBytes: number | null; durationMs: number | null; createdAt: string }>;
 }
 
 function countWords(text: string): number {
@@ -44,14 +44,12 @@ export function ScriptPanel({
   const [loadingVoices, setLoadingVoices] = useState(false);
   const [selectedVoiceId, setSelectedVoiceId] = useState(voiceId ?? "");
   const [speed, setSpeed] = useState(voiceSpeed ?? 1.0);
-  const [generatingNarration, setGeneratingNarration] = useState(false);
 
   const hasSections = scriptSections.length > 0;
   const totalWords = scriptSections.reduce((sum, s) => {
     return sum + (s.content ? countWords(s.content) : 0);
   }, 0);
   const estimatedMin = Math.round((totalWords / (150 * speed)) * 10) / 10;
-  const narrationAsset = audioAssets.find((a) => a.type === "narration");
 
   function getSectionScenes(sectionId: string) {
     return scenes.filter((s) => s.scriptSectionId === sectionId);
@@ -125,25 +123,6 @@ export function ScriptPanel({
     }
   }
 
-  async function handleGenerateNarration() {
-    setGeneratingNarration(true);
-    setError(null);
-    try {
-      const url = "/api/projects/" + projectId + "/script/generate-narration";
-      const res = await fetch(url, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Failed to generate narration");
-        return;
-      }
-      showSuccess("Narration audio generated");
-      router.refresh();
-    } catch {
-      setError("Failed to generate narration");
-    } finally {
-      setGeneratingNarration(false);
-    }
-  }
 
   function startEditing(section: ScriptSectionDTO) {
     setEditingSection(section.id);
@@ -296,18 +275,6 @@ export function ScriptPanel({
           </button>
         )}
 
-        {scriptStatus === "complete" && selectedVoiceId && (
-          <button
-            type="button"
-            onClick={handleGenerateNarration}
-            disabled={generatingNarration}
-            className="btn-ghost cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {generatingNarration ? (
-              <span className="flex items-center gap-2"><Spinner /> Generating Narration...</span>
-            ) : narrationAsset ? "Regenerate Narration" : "Generate Narration"}
-          </button>
-        )}
       </div>
 
       {topic && (
@@ -375,32 +342,6 @@ export function ScriptPanel({
         </div>
       </div>
 
-      {narrationAsset && (
-        <div className="mb-4 bg-deep-800 rounded-lg border border-deep-600/50 p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-xs text-slate-500 uppercase tracking-wide">Narration Audio</span>
-            <span className="text-xs text-teal-400">{narrationAsset.label ?? narrationAsset.filename}</span>
-          </div>
-          <audio
-            controls
-            className="w-full mb-2"
-            src={"/api/projects/" + projectId + "/audio/" + narrationAsset.id + "/stream"}
-          />
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>
-              {narrationAsset.sizeBytes ? Math.round(narrationAsset.sizeBytes / 1024) + " KB" : ""}
-              {narrationAsset.durationMs ? " · " + Math.round(narrationAsset.durationMs / 1000) + "s" : ""}
-            </span>
-            <a
-              href={"/api/projects/" + projectId + "/audio/" + narrationAsset.id + "/stream"}
-              download={narrationAsset.filename}
-              className="text-indigo-400 hover:text-indigo-300"
-            >
-              Download
-            </a>
-          </div>
-        </div>
-      )}
 
       {hasSections && totalWords > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-4 text-xs text-slate-400">
@@ -447,6 +388,7 @@ export function ScriptPanel({
               isFirst={index === 0}
               isLast={index === scriptSections.length - 1}
               projectId={projectId}
+              audioAssets={audioAssets}
             />
           ))}
 
@@ -466,7 +408,7 @@ export function ScriptPanel({
 function SectionCard({
   section, sectionScenes, isEditing, editTitle, editSummary, editContent,
   onEditTitle, onEditSummary, onEditContent, onStartEdit, onSave, onCancel, onDelete,
-  onRevise, onMoveUp, onMoveDown, isFirst, isLast, onGenerateContent, onGenerateNarration, projectId,
+  onRevise, onMoveUp, onMoveDown, isFirst, isLast, onGenerateContent, onGenerateNarration, projectId, audioAssets,
 }: {
   section: ScriptSectionDTO;
   sectionScenes: SceneDTO[];
@@ -489,16 +431,28 @@ function SectionCard({
   onGenerateContent: () => void;
   onGenerateNarration: () => void;
   projectId: string;
+  audioAssets: Array<{ id: string; type: string; createdAt: string }>;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [audioPlaying, setAudioPlaying] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
   const [isRevising, setIsRevising] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [narrating, setNarrating] = useState(false);
   const [buildingScenes, setBuildingScenes] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [matchPercent, setMatchPercent] = useState<number | null>(null);
+  const [rendering, setRendering] = useState(false);
+  const [renderJobId, setRenderJobId] = useState<string | null>(null);
+  const [renderProgress, setRenderProgress] = useState(0);
+  const [renderPhase, setRenderPhase] = useState<string | null>(null);
   const router = useRouter();
   const wordCount = section.content ? countWords(section.content) : 0;
+  const sectionAudio = audioAssets.find((a) => a.id === section.audioAssetId);
+  const narrationOutdated = sectionAudio 
+    && new Date(section.updatedAt) > new Date(sectionAudio.createdAt)
+    && !section.narrationVerified;
 
   async function handleBuildScenes() {
     setBuildingScenes(true);
@@ -530,9 +484,70 @@ function SectionCard({
     finally { setGeneratingImages(false); }
   }
 
+  async function handleVerifyNarration() {
+    setVerifying(true);
+    try {
+      const url = "/api/projects/" + projectId + "/script/sections/" + section.id + "/verify-narration";
+      const res = await fetch(url, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error ?? "Verification failed"); return; }
+      setMatchPercent(data.similarity);
+      router.refresh();
+    } catch { alert("Verification failed"); }
+    finally { setVerifying(false); }
+  }
+
+  async function handleRenderSection() {
+    setRendering(true);
+    setRenderProgress(0);
+    setRenderPhase("Starting...");
+    try {
+      const url = "/api/projects/" + projectId + "/script/sections/" + section.id + "/render";
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quality: "draft" }) });
+      const data = await res.json();
+      if (!res.ok) { alert(data.error ?? "Failed to start render"); setRendering(false); return; }
+      setRenderJobId(data.jobId);
+      pollRenderProgress(data.jobId);
+    } catch { alert("Failed to start render"); setRendering(false); }
+  }
+
+  async function pollRenderProgress(jobId: string) {
+    const poll = async () => {
+      try {
+        const url = "/api/projects/" + projectId + "/render/" + jobId;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        setRenderProgress(data.progress ?? 0);
+        if (data.metadata) {
+          try {
+            const meta = JSON.parse(data.metadata);
+            if (meta.phase) setRenderPhase(meta.phase);
+          } catch {}
+        }
+        if (data.status === "complete") {
+          setRendering(false);
+          setRenderPhase(null);
+          router.refresh();
+          return;
+        }
+        if (data.status === "failed") {
+          setRendering(false);
+          setRenderPhase(null);
+          alert("Render failed: " + (data.error ?? "Unknown error"));
+          return;
+        }
+        setTimeout(poll, 3000);
+      } catch {
+        setTimeout(poll, 5000);
+      }
+    };
+    setTimeout(poll, 2000);
+  }
+
   if (isEditing) {
     return (
-      <div className="bg-deep-800 rounded-lg border border-indigo-500 p-4 space-y-3">
+      <div id={"section-" + section.order} className="bg-deep-800 rounded-lg border border-indigo-500 p-4 space-y-3">
         <div>
           <label className="block text-xs text-slate-400 mb-1">Title</label>
           <input type="text" value={editTitle} onChange={(e) => onEditTitle(e.target.value)} className="input w-full text-sm" />
@@ -557,7 +572,7 @@ function SectionCard({
   }
 
   return (
-    <div className="bg-deep-800 rounded-lg border border-deep-600/50 p-4">
+    <div id={"section-" + section.order} className="bg-deep-800 rounded-lg border border-deep-600/50 p-4">
       <div className="flex items-center justify-between mb-1">
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-500">{section.order + 1}.</span>
@@ -680,12 +695,39 @@ function SectionCard({
               {narrating ? "Narrating..." : section.audioAssetId ? "Re-narrate" : "Generate Narration"}
             </button>
           </div>
+          {narrationOutdated && (
+            <div className="mb-1.5 px-2 py-1.5 rounded bg-amber-900 border border-amber-700 flex items-center justify-between">
+              <span className="text-xs text-amber-300">
+              {matchPercent !== null && !section.narrationVerified
+                ? "Narration mismatch (" + matchPercent + "% match). Consider re-narrating."
+                : "Content changed since narration was generated"}
+            </span>
+              <button
+                type="button"
+                onClick={handleVerifyNarration}
+                disabled={verifying}
+                className="text-xs px-2 py-0.5 rounded bg-amber-700 text-amber-200 hover:bg-amber-600 cursor-pointer disabled:opacity-50 transition-colors"
+              >
+                {verifying ? "Verifying..." : "Verify Match"}
+              </button>
+            </div>
+          )}
+          {section.narrationVerified && !narrationOutdated && section.audioAssetId && (
+            <div className="mb-1.5 px-2 py-1 rounded bg-teal-900 border border-teal-700 text-xs text-teal-300">
+              {"Narration verified" + (matchPercent !== null ? " (" + matchPercent + "% match)" : "")}
+            </div>
+          )}
           {section.audioAssetId && (
-            <audio
-              controls
-              className="h-8 w-full"
-              src={"/api/projects/" + projectId + "/audio/" + section.audioAssetId + "/stream"}
-            />
+            <div className={audioPlaying ? "sticky bottom-0 z-10 bg-deep-800 rounded p-1.5 shadow-lg border border-deep-600" : ""}>
+              <audio
+                controls
+                className="h-8 w-full"
+                src={"/api/projects/" + projectId + "/audio/" + section.audioAssetId + "/stream"}
+                onPlay={() => setAudioPlaying(true)}
+                onPause={() => setAudioPlaying(false)}
+                onEnded={() => setAudioPlaying(false)}
+              />
+            </div>
           )}
         </div>
       )}
@@ -729,6 +771,54 @@ function SectionCard({
               Click &quot;Build Scenes&quot; to transcribe audio and create scenes
             </p>
           )}
+
+          {sectionScenes.length > 0 && sectionScenes.some((s) => s.images.some((img) => img.status === "complete")) && (
+            <div className="mt-3 border-t border-deep-600/30 pt-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs text-slate-500 uppercase tracking-wide">Render</span>
+                <button
+                  type="button"
+                  onClick={handleRenderSection}
+                  disabled={rendering}
+                  className="text-xs px-2 py-1 rounded bg-teal-700 text-teal-200 hover:bg-teal-600 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  {rendering ? "Rendering..." : section.videoPath ? "Re-render Section" : "Render Section"}
+                </button>
+              </div>
+
+              {rendering && (
+                <div className="mb-2">
+                  <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
+                    <span>{renderPhase ?? "Processing..."}</span>
+                    <span>{Math.round(renderProgress * 100) + "%"}</span>
+                  </div>
+                  <div className="w-full bg-deep-700 rounded-full h-1.5">
+                    <div
+                      className="bg-teal-500 h-1.5 rounded-full transition-all duration-700"
+                      style={{ width: Math.round(renderProgress * 100) + "%" }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {section.videoPath && !rendering && (
+                <div>
+                  <video
+                    controls
+                    className="w-full rounded mb-2"
+                    src={"/api/projects/" + projectId + "/script/sections/" + section.id + "/video"}
+                  />
+                  <a
+                    href={"/api/projects/" + projectId + "/script/sections/" + section.id + "/video"}
+                    download
+                    className="text-xs text-indigo-400 hover:text-indigo-300"
+                  >
+                    Download MP4
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -751,6 +841,7 @@ function SectionSceneCard({
   const [generating, setGenerating] = useState(false);
   const [regeneratingPrompt, setRegeneratingPrompt] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState("leonardo");
 
   const completeImages = scene.images
     .filter((img) => img.status === "complete")
@@ -767,9 +858,13 @@ function SectionSceneCard({
     setGenerating(true);
     try {
       const url = "/api/projects/" + projectId + "/scenes/" + scene.id + "/generate-image";
-      await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ count: 1 }) });
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ count: 1, provider: selectedProvider }) });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error ?? "Image generation failed (" + res.status + ")");
+      }
       router.refresh();
-    } catch { alert("Failed"); }
+    } catch { alert("Failed to generate image"); }
     finally { setGenerating(false); }
   }
 
@@ -903,6 +998,22 @@ function SectionSceneCard({
               <button type="button" onClick={() => { setEditingPrompt(false); setPromptText(scene.prompt ?? ""); setNegPromptText(scene.negativePrompt ?? ""); }}
                 className="text-xs px-2 py-1 rounded bg-deep-700 text-slate-300 cursor-pointer">Cancel</button>
             </div>
+          </div>
+        )}
+
+        {hasPrompt && (
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="text-xs text-slate-600">Provider:</span>
+            <button type="button"
+              onClick={() => setSelectedProvider("leonardo")}
+              className={"text-xs px-2 py-0.5 rounded cursor-pointer transition-colors " + (selectedProvider === "leonardo" ? "bg-indigo-700 text-indigo-200" : "bg-deep-700 text-slate-400 hover:text-slate-300")}>
+              Leonardo
+            </button>
+            <button type="button"
+              onClick={() => setSelectedProvider("nanobanana")}
+              className={"text-xs px-2 py-0.5 rounded cursor-pointer transition-colors " + (selectedProvider === "nanobanana" ? "bg-amber-700 text-amber-200" : "bg-deep-700 text-slate-400 hover:text-slate-300")}>
+              NanoBanana 2
+            </button>
           </div>
         )}
 

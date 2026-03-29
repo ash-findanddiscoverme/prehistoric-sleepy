@@ -98,6 +98,7 @@ export async function getProject(id: string): Promise<ProjectDetail | null> {
       sizeBytes: a.sizeBytes,
       durationMs: a.durationMs,
       label: a.label,
+      createdAt: a.createdAt.toISOString(),
     })),
     scriptSections: project.scriptSections.map((ss) => ({
       id: ss.id,
@@ -107,6 +108,7 @@ export async function getProject(id: string): Promise<ProjectDetail | null> {
       content: ss.content,
       targetWords: ss.targetWords,
       audioAssetId: ss.audioAssetId,
+      narrationVerified: ss.narrationVerified,
       videoPath: ss.videoPath,
       sceneCount: ss._count.scenes,
       createdAt: ss.createdAt.toISOString(),

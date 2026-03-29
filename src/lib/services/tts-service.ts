@@ -1,8 +1,30 @@
 import { getProject } from "@/lib/db/projects";
 import { createAudioAsset } from "@/lib/db/audio-assets";
 import { finalizeScript } from "@/lib/services/script-service";
+import { ConcurrencyQueue } from "@/lib/utils/queue";
 
 const ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/";
+
+function estimateMp3DurationMs(bufferSize: number): number {
+  const bytesPerSecond = 16000;
+  return Math.round((bufferSize / bytesPerSecond) * 1000);
+}
+
+const ttsQueue = new ConcurrencyQueue(3);
+
+async function fetchWithRetry(url: string, options: RequestInit, maxRetries = 3): Promise<Response> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url, options);
+    if (res.status === 429 && attempt < maxRetries) {
+      const waitMs = Math.pow(2, attempt + 1) * 1000;
+      console.log("[TTS] Rate limited, waiting " + waitMs + "ms before retry " + (attempt + 1));
+      await new Promise((r) => setTimeout(r, waitMs));
+      continue;
+    }
+    return res;
+  }
+  throw new Error("TTS request failed after retries");
+}
 
 async function enhanceForV3(text: string, tone: string): Promise<string> {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -99,7 +121,7 @@ export async function generateNarrationAudio(projectId: string) {
 
   console.log("[TTS] Calling ElevenLabs for project", projectId, "voice:", project.voiceId, "speed:", voiceSpeed, "words:", scriptResult.wordCount);
 
-  const ttsRes = await fetch(ttsUrl, {
+  const ttsRes = await ttsQueue.enqueue(() => fetchWithRetry(ttsUrl, {
     method: "POST",
     headers: {
       "xi-api-key": apiKey,
@@ -107,7 +129,7 @@ export async function generateNarrationAudio(projectId: string) {
       Accept: "audio/mpeg",
     },
     body: JSON.stringify(ttsBody),
-  });
+  }));
 
   if (!ttsRes.ok) {
     const errorText = await ttsRes.text().catch(() => "Unknown error");
@@ -128,6 +150,7 @@ export async function generateNarrationAudio(projectId: string) {
     originalFilename: "narration-tts.mp3",
     label: "AI Narration",
     mimeType: "audio/mpeg",
+    durationMs: estimateMp3DurationMs(audioBuffer.length),
     metadata: {
       source: "elevenlabs-tts",
       voiceId: project.voiceId,
@@ -170,7 +193,7 @@ export async function generateSectionNarration(projectId: string, sectionId: str
 
   const enhancedText = await enhanceForV3(section.content, project.tone);
 
-  const ttsRes = await fetch(ttsUrl, {
+  const ttsRes = await ttsQueue.enqueue(() => fetchWithRetry(ttsUrl, {
     method: "POST",
     headers: {
       "xi-api-key": apiKey,
@@ -182,7 +205,7 @@ export async function generateSectionNarration(projectId: string, sectionId: str
       model_id: "eleven_v3",
       voice_settings: { stability: 0.5, similarity_boost: 0.75, speed: voiceSpeed, style: 0.3 },
     }),
-  });
+  }));
 
   if (!ttsRes.ok) {
     const errorText = await ttsRes.text().catch(() => "Unknown error");
@@ -201,6 +224,7 @@ export async function generateSectionNarration(projectId: string, sectionId: str
     originalFilename: "section-" + String(section.order).padStart(2, "0") + "-narration.mp3",
     label: "Section " + (section.order + 1) + ": " + section.title,
     mimeType: "audio/mpeg",
+    durationMs: estimateMp3DurationMs(audioBuffer.length),
     metadata: { source: "elevenlabs-tts", sectionId, voiceId: project.voiceId, voiceSpeed },
   });
 

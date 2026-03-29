@@ -101,7 +101,7 @@ async function main() {
   for (let i = 0; i < scenes1.length; i++) {
     const s = scenes1[i];
     await prisma.scene.upsert({
-      where: { projectId_order: { projectId: p1.id, order: i } },
+      where: { id: "seed-scene-" + i },
       update: {},
       create: {
         projectId: p1.id,

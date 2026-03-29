@@ -56,13 +56,15 @@ export const NarratedVideo: React.FC<VideoProps> = (props) => {
         );
       })}
 
-      <Sequence
-        from={audioDurationFrames - CROSSFADE_FRAMES}
-        durationInFrames={endingDuration + CROSSFADE_FRAMES}
-        name="ending"
-      >
-        <EndingCard title={title} durationInFrames={endingDuration + CROSSFADE_FRAMES} credits={credits} />
-      </Sequence>
+      {endingDuration > 0 && (
+        <Sequence
+          from={audioDurationFrames - CROSSFADE_FRAMES}
+          durationInFrames={endingDuration + CROSSFADE_FRAMES}
+          name="ending"
+        >
+          <EndingCard title={title} durationInFrames={endingDuration + CROSSFADE_FRAMES} credits={credits} />
+        </Sequence>
+      )}
 
       {audioPath && (
         <Sequence from={0} name="narration-audio">

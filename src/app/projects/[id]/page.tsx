@@ -8,6 +8,8 @@ import { ScriptPanel } from "@/components/projects/script-panel";
 import { RenderPanel } from "@/components/projects/render-panel";
 import { formatDate, formatDuration, capitalize, pipelineProgress, STATUS_LABELS } from "@/lib/utils";
 
+import { SectionNav } from "@/components/projects/section-nav";
+
 const THEME_LABELS: Record<string, string> = {
   "deep-ocean": "Deep Ocean",
   "volcanic-hellscape": "Volcanic Hellscape",
@@ -43,6 +45,7 @@ export default async function ProjectDetailPage({
 
   return (
     <div>
+      <SectionNav sections={project.scriptSections} scenes={project.scenes} />
       <PageHeader
         title={project.title}
         description={`$ era · ${capitalize(project.tone)} tone`}

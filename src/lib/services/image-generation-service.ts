@@ -1,4 +1,4 @@
-import { imageGenProvider } from "@/lib/providers/image-gen";
+import { imageGenProvider, getImageProvider } from "@/lib/providers/image-gen";
 import { storage, sceneImageFilename } from "@/lib/storage";
 import { getProject } from "@/lib/db/projects";
 import { updateScene } from "@/lib/db/scenes";
@@ -11,6 +11,7 @@ export interface GenerateSceneImagesInput {
   sceneId: string;
   /** Number of images to generate per scene (default 1) */
   count?: number;
+  providerOverride?: string;
 }
 
 export interface GenerateSceneImagesResult {
@@ -75,7 +76,10 @@ export async function generateSceneImages(
 
 
     // Call provider
-    const result = await imageGenProvider.generate({
+    const provider = input.providerOverride ? getImageProvider(input.providerOverride) : imageGenProvider;
+    console.log("[ImageGen] Provider:", provider.name, "requested:", input.providerOverride ?? "default");
+
+    const result = await provider.generate({
       prompt: scene.prompt,
       negativePrompt: scene.negativePrompt ?? undefined,
       width: 1280,
@@ -117,6 +121,7 @@ export async function generateSceneImages(
 
         savedCount++;
       } catch (err) {
+    console.error("[ImageGen] Generation error:", err instanceof Error ? err.message : String(err));
         // Create a failed record
         await createImage({
           projectId,
